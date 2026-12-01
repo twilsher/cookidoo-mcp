@@ -47,11 +47,12 @@ track down as the client matures.
    between then and now). The remaining failure mode was an SDK bug: the SDK's
    `remove_custom_recipe_from_calendar` parses `(await r.json())["content"]`
    but the body has `content: null`, raising `'NoneType' object is not
-   subscriptable` even though the server-side delete succeeded. Fix: our MCP
-   `remove_from_calendar` tool bypasses the SDK for custom-recipe IDs and
-   hits the endpoint via `raw_request` (commit hash: see repo log after this
-   doc update). Upstream SDK bug still present in miaucl's cookidoo-api
-   new-auth branch — worth filing.
+   subscriptable` even though the server-side delete succeeded. The stock
+   method `remove_recipe_from_calendar` has the same bug (seen 2026-11-24
+   when the removal left the day empty). Fix: the MCP `remove_from_calendar`
+   tool calls the endpoint through `raw_request` for both recipe types
+   (commits `2d60d46`, `94ac517`). The upstream SDK bug is still present in
+   the miaucl cookidoo-api new-auth branch. It is not yet filed upstream.
 
 8. **Bookmarks endpoint discovery** — meal-planning (window 0:12) asked
    2026-10-16 for a programmatic way to list "bookmarked" recipes

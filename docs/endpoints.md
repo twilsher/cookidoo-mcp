@@ -299,8 +299,65 @@ transclude/partial paths once a user is logged in. Specifically still unknown:
 These are gotchas where the immediate response body is misleading — the side-effect succeeds but the response doesn't reflect it. Always verify with `cookidoo_get_my_week` (NOT `get_calendar_week`) rather than trusting the write-call response.
 
 1. **Custom recipe → My Week add**: `add_custom_recipes_to_calendar` returns a response with an empty `recipes` array even on success. The recipe IS scheduled — verify with `cookidoo_get_my_week`.
-2. **Calendar remove**: `remove_from_calendar` response body still shows the removed recipe in the day's block — looks like a no-op. Actually worked — verify with `cookidoo_get_my_week`.
+2. **Calendar remove**: `remove_from_calendar` response body still shows the removed recipe in the day's block — looks like a no-op. Actually worked — verify with `cookidoo_get_my_week`. Since 2026-11 the DELETE response can also carry `content: null` (see "Calendar DELETE" below).
 3. **Pattern**: trust the side-effect, not the response body. Use `cookidoo_get_my_week` (merged endpoint that surfaces both stock + custom) as the canonical read-back for any calendar mutation.
+
+---
+
+## Calendar DELETE (confirmed 2026-11-21)
+
+`DELETE planning/{lang}/api/my-day/{YYYY-MM-DD}/recipes/{recipeId}`
+
+| Recipe type | Query | Result |
+|-------------|-------|--------|
+| Custom (ULID) | `recipeSource=CUSTOMER` | 200, `{"message":"Recipe was removed","content":null,"code":null}` |
+| Custom (ULID) | none | 400, `{"code":"E003","message":"Recipe has already been deleted for this day"}` (the message is wrong; the recipe stays) |
+| Custom (ULID) | `recipeSource=CUSTOM` | 500 |
+| Stock (`r…`) | none | 200 |
+
+The SDK methods `remove_recipe_from_calendar` and
+`remove_custom_recipe_from_calendar` both parse `(await r.json())["content"]`.
+When `content` is null they raise `'NoneType' object is not subscriptable`
+after the delete has succeeded. The MCP `remove_from_calendar` tool calls the
+endpoint through `raw_request` for both recipe types (commits `2d60d46`,
+`94ac517`).
+
+---
+
+## Ratings (confirmed 2026-11-20)
+
+1. The catalogue JSON (`GET recipes/recipe/{lang}/{id}`, `Accept: application/json`) has no rating field.
+2. `GET search/{lang}?query=…&page=0` returns `rating` and `numberOfRatings` on each item.
+3. The recipe page HTML (`Accept: text/html`) contains a JSON-LD block
+   `{"@type":"AggregateRating","ratingValue":4.5,"reviewCount":160}`. An
+   earlier `AggregateRating` reference in the page has no numbers, so a parser
+   must require both fields in one object.
+4. No JSON rating API was found. These paths return 404: `rating/en/recipes/{id}`,
+   `rating/en/ratings/recipes/{id}`, `rating/en/aggregate/recipes/{id}`,
+   `rating/en/api/recipes/{id}`, `rating/en/api/recipe-ratings/{id}`.
+   `rating/en/user-ratings/recipes/{id}` is the current user's own rating
+   (404 "Could not find user rating." when none).
+
+MCP: `cookidoo_search_recipes` and `cookidoo_get_recipe` return `rating` and
+`rating_count` (commit `adf9868`). Custom recipes return null.
+
+---
+
+## Personal recipe notes (confirmed 2026-11-25)
+
+Private per-user notes on stock recipes. Found through the `<core-note>`
+widget (`recipe-notes/{lang}/partials/recipes/{id}`) in the recipe page HTML.
+
+| Action | Request | Response |
+|--------|---------|----------|
+| Read | `GET recipe-notes/{lang}/recipes/{id}` | 200 `{noteId, userId, recipeId, text, createdAt, modifiedAt}`, or 204 when no note exists |
+| Create | `POST recipe-notes/{lang}/recipes` body `{"recipeId": "…", "text": "…"}` | 201, same JSON |
+| Update | `PUT recipe-notes/{lang}/recipes/{id}` body `{"text": "…"}` | 200, same JSON |
+| Delete | `DELETE recipe-notes/{lang}/recipes/{id}` | 204 |
+
+`PATCH` returns 404. The text limit is 1000 characters. MCP tools:
+`get_recipe_note`, `set_recipe_note` (GET, then PUT or POST),
+`delete_recipe_note` (commit `96b420c`). `cookidoo_http_request` accepts `PUT`.
 
 ---
 
