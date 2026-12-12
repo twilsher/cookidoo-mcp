@@ -581,12 +581,19 @@ async def edit_custom_recipe(
     servings: int = 4,
     prep_time_minutes: int = 10,
     total_time_minutes: int = 30,
+    tools: list[str] | None = None,
     confirmed: bool = False,
 ) -> dict[str, Any]:
     """Edit an existing custom (user-created) Cookidoo recipe.
 
-    All fields are replaced on every call — this is a full-body PATCH, not a
-    partial update.  Only custom recipes (26-char ULIDs like
+    This is a full-body PATCH. Name, ingredients, instructions, hints,
+    servings and times are replaced by the values you pass; omitted optional
+    arguments fall back to their defaults (hints cleared, 4 servings, 10/30
+    minutes), not to the current values. The image and the source link
+    (``isBasedOn``) are not sent, so the server keeps them. The device tags
+    are kept unless you pass ``tools``. The tool cannot set an image: the
+    PATCH accepts only customer-upload paths, not stock image URLs. Only
+    custom recipes (26-char ULIDs like
     ``01KTZV61YS0WT7BXVZJQWYS2JF``) can be edited; stock catalog recipes
     (``r``-prefixed IDs) are read-only.
 
@@ -605,6 +612,8 @@ async def edit_custom_recipe(
         servings: Number of servings (default 4).
         prep_time_minutes: Active / prep time in minutes (default 10).
         total_time_minutes: Total time including passive time, in minutes (default 30).
+        tools: Optional device tags such as ``["TM6", "TM5"]``. Omit to keep
+            the current tags; pass ``[]`` to clear them.
         confirmed: Must be true after explicit user approval.
     """
     _require_confirmed(confirmed)
@@ -621,6 +630,8 @@ async def edit_custom_recipe(
         servings=servings,
         prep_time_minutes=prep_time_minutes,
         total_time_minutes=total_time_minutes,
+        tools=tools,
+        keep_current=True,
         op_label="edit_custom_recipe",
     )
 
@@ -636,15 +647,20 @@ async def _patch_custom_recipe(
     prep_time_minutes: int,
     total_time_minutes: int,
     op_label: str,
+    tools: list[str] | None = None,
+    keep_current: bool = False,
 ) -> dict[str, Any]:
     api = await _client.api()
     language = api._cfg.localization.language
     path = f"created-recipes/{language}/{recipe_id}"
+    if keep_current and tools is None:
+        current = await _client.raw_request("GET", path)
+        if current.get("status") != 200 or not isinstance(current.get("body"), dict):
+            raise RuntimeError(f"{op_label}: could not read current recipe: {current}")
+        tools = list((current["body"].get("recipeContent") or {}).get("tool") or [])
     body: dict[str, Any] = {
         "name": name,
-        "image": None,
-        "isImageOwnedByUser": False,
-        "tools": [],
+        "tools": tools or [],
         "yield": {"value": servings, "unitText": "portion"},
         "prepTime": prep_time_minutes * 60,
         "cookTime": 0,
@@ -655,6 +671,10 @@ async def _patch_custom_recipe(
         "workStatus": "PRIVATE",
         "recipeMetadata": {"requiresAnnotationsCheck": False},
     }
+    if not keep_current:
+        # Omitting the image keys keeps the current image; sending null resets it.
+        body["image"] = None
+        body["isImageOwnedByUser"] = False
     result = await _client.raw_request("PATCH", path, body=body)
     if result.get("status") != 200:
         raise RuntimeError(f"{op_label} PATCH failed: {result}")
@@ -670,6 +690,7 @@ async def _patch_custom_recipe(
         "ingredient_count": len(ingredients),
         "step_count": len(instructions),
         "hint_count": len(hints) if hints else 0,
+        "tools": tools or [],
     }
 
 

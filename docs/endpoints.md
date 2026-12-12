@@ -253,6 +253,14 @@ transclude/partial paths once a user is logged in. Specifically still unknown:
      - `image: null` is accepted; server substitutes the placeholder SVG
    - Confirmed live: ULID `01KTECKZHEN6EE20HF7WH8E9RC` (Pan-Seared Cod) created 2026-06-06; `01KTZV61YS0WT7BXVZJQWYS2JF` (Arctic Char) edited 2026-08-08.
    - Auth note: cookies-based auth via the existing MCP passthrough works (no Bearer token needed).
+   - **Image and devices (confirmed 2026-12-12):**
+     1. `image` and `isImageOwnedByUser` can be left out of the PATCH body. The server then keeps the current image. Sending `"image": null` resets it to the placeholder. `edit_custom_recipe` leaves both keys out.
+     2. A non-null `image` must match `^((prod|nonprod)/img/customer-recipe/)?[A-Za-z0-9-_]{1,}.(bmp|jpe|jpeg|jpg|png)$`. A stock image URL returns 400. A customer-upload path with `isImageOwnedByUser: false` also returns 400.
+     3. Uploads go to Cloudinary with the signed preset `prod-customer-recipe-signed`. The upload flow is not mapped.
+     4. `tools` sets the device tags, for example `["TM6","TM5"]`. The GET returns them as `recipeContent.tool`.
+     5. `isBasedOn` is not in the PATCH body and is never changed by a PATCH.
+   - **Import a stock recipe (confirmed 2026-12-12):** `POST created-recipes/{lang}` with `{"recipeUrl": "https://cookidoo.international/recipes/recipe/en/r256189"}` creates a private copy with a new ULID. The copy has the stock image, devices and `isBasedOn`. `GET created-recipes/{lang}/import/options?cookidooRecipeId=r…` returns `{"scalable", "importable"}`.
+   - **GET shape:** `GET created-recipes/{lang}/{ulid}` returns `recipeContent` with `name`, `image`, `recipeIngredient`, `recipeInstructions`, `isBasedOn`, `prepTime`, `totalTime` (ISO 8601), `tool` and `recipeYield`. It does not return hints. The edit page (`created-recipes/{lang}/{ulid}/edit`, HTML) shows hints in a `<textarea name="hints">`. `GET created-recipes/{lang}` lists all custom recipes (`items`, `meta.recipeLimit` = 300).
    - **Gap closed for M4**.
 6. **Token exchange**: full CIAM OAuth2 flow including the
    `ciam.prod.cookidoo.vorwerk-digital.com` `x-unknown` call. Need full HAR
